@@ -14,3 +14,7 @@ test('completeTodo marks only the given todo', () => {
   const todos = addTodo(addTodo([], 'a'), 'b');
   assert.deepEqual(completeTodo(todos, 2).map((t) => t.done), [false, true]);
 });
+
+test("deliberately failing test (T6)", () => {
+  assert.equal(1, 2);
+});
