@@ -19,3 +19,7 @@ import { removeTodo } from "../src/todos.js";
 test("removeTodo removes only the given todo", () => {
   assert.deepEqual(removeTodo(addTodo(addTodo([], "a"), "b"), 1).map((t) => t.title), ["b"]);
 });
+
+test("deliberately failing test (T6)", () => {
+  assert.equal(1, 2);
+});
