@@ -14,3 +14,8 @@ test('completeTodo marks only the given todo', () => {
   const todos = addTodo(addTodo([], 'a'), 'b');
   assert.deepEqual(completeTodo(todos, 2).map((t) => t.done), [false, true]);
 });
+
+import { removeTodo } from "../src/todos.js";
+test("removeTodo removes only the given todo", () => {
+  assert.deepEqual(removeTodo(addTodo(addTodo([], "a"), "b"), 1).map((t) => t.title), ["b"]);
+});
