@@ -15,3 +15,5 @@ export const countTodos = (todos) => todos.length;
 export const hasTodos = (todos) => todos.length > 0;
 
 export const isDone = (todo) => todo.done;
+
+export const openTodos = (todos) => todos.filter((t) => !t.done);
