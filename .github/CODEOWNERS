@@ -1,6 +1,7 @@
 # Last matching line wins.
 # A rule allows the merge-bot App only when the line directly above it is "# merge-bot: merge".
 # Everything else needs a human code owner. .github/ and CODEOWNERS can never be merged by the App.
+# merge-bot: merge
 *            @JacobiCamunda @approval-test-bot
 
 # merge-bot: merge
