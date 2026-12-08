@@ -13,24 +13,31 @@ const HARD_DENY = [
   /^\.(claude|agents)\//,
 ];
 
-// CODEOWNERS glob -> RegExp. Supports *, **, ?, leading / (anchor) and trailing / (directory).
-// Taken from review-gate-test-org/approval-machine-user (approve.js).
+// CODEOWNERS glob -> RegExp, following GitHub's documented examples:
+// - a pattern with a "/" (other than a trailing one) is anchored to the repo root, else it matches at any depth;
+// - "/**/" is zero or more directories, a leading "**/" any depth, a trailing "/**" everything below;
+// - "*" and "?" never cross a "/" (so "docs/*" does not match "docs/sub/x.md");
+// - a trailing "/" matches only the contents of a directory;
+// - a pattern whose last segment has no wildcard also matches everything below it ("/build/logs").
 const toRegex = (pattern) => {
-  const anchored = pattern.replace(/\/$/, '').includes('/');
-  let p = pattern.replace(/^\//, '');
-  if (!anchored) p = '**/' + p;
-  if (p.endsWith('/')) p += '**';
+  const dirOnly = pattern.endsWith('/');
+  let p = pattern.replace(/\/$/, '');
+  if (!p.includes('/')) p = '**/' + p;
+  p = p.replace(/^\//, '');
   const re = p
-    .split(/(\*\*\/|\/\*\*|\*|\?)/)
+    .split(/(\/\*\*\/|^\*\*\/|\/\*\*$|\*\*|\*|\?)/)
     .map((t) =>
-      t === '**/' ? '(?:.*/)?'
-        : t === '/**' ? '/.*'
-          : t === '*' ? '[^/]*'
-            : t === '?' ? '[^/]'
-              : t.replace(/[.+^${}()|[\]\\]/g, '\\$&'),
+      t === '/**/' ? '/(?:.*/)?'
+        : t === '**/' ? '(?:.*/)?'
+          : t === '/**' ? '/.*'
+            : t === '**' ? '.*'
+              : t === '*' ? '[^/]*'
+                : t === '?' ? '[^/]'
+                  : t.replace(/[.+^${}()|[\]\\]/g, '\\$&'),
     )
     .join('');
-  return new RegExp(`^${re}(?:/.*)?$`);
+  const suffix = dirOnly ? '/.*' : /[*?][^/]*$/.test(p) ? '' : '(?:/.*)?';
+  return new RegExp(`^${re}${suffix}$`);
 };
 
 /** @returns {Array<{pattern: string, owners: string[], merge: boolean, re: RegExp}>} */
@@ -39,7 +46,10 @@ const parseCodeowners = (text) => {
   let pending = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    if (!line) continue;
+    if (!line) {
+      pending = false; // the annotation must sit directly above its rule (comments may come between)
+      continue;
+    }
     if (line.startsWith('#')) {
       if (ANNOTATION.test(line)) pending = true;
       continue;
@@ -61,13 +71,18 @@ const decideFile = (rules, file) => {
 };
 
 /**
- * @param {{files: Array<{filename: string, previous_filename?: string}>, codeowners: string}} input
+ * `changedFiles` is the PR's `changed_files`. The files API stops at 3000 files without an error, so a list that
+ * is shorter than `changedFiles` is refused: an unseen file could be one the App may not merge.
+ * @param {{files: Array<{filename: string, previous_filename?: string}>, codeowners: string, changedFiles?: number}} input
  * @returns {{allowed: boolean, perFile: Array<{file: string, rule: string|null, reason: string}>}}
  */
-const decide = ({ files, codeowners }) => {
+const decide = ({ files, codeowners, changedFiles }) => {
   const rules = parseCodeowners(codeowners);
   const paths = files.flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]));
   const perFile = paths.map((p) => decideFile(rules, p));
+  if (changedFiles !== undefined && files.length !== changedFiles) {
+    perFile.push({ file: `(${changedFiles - files.length} files not listed)`, rule: null, reason: 'incomplete-file-list' });
+  }
   return { allowed: perFile.length > 0 && perFile.every((f) => f.reason === 'merge'), perFile };
 };
 

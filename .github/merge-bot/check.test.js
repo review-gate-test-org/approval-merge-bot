@@ -26,3 +26,36 @@ test('verdict command', () => {
   assert.equal(parseVerdictCommand('please /verdict auto-approve'), null);
   assert.equal(parseVerdictCommand('/merge'), null);
 });
+
+// Final review fixes
+const ok = (pattern, file) => decide({ files: [{ filename: file }], codeowners: `# merge-bot: merge\n${pattern} @x\n` }).allowed;
+test('C1: incomplete file list is refused', () => {
+  const d = decide({ files: [{ filename: 'backend/a.js' }], codeowners: CO, changedFiles: 2 });
+  assert.equal(d.allowed, false);
+  assert.equal(d.perFile.at(-1).reason, 'incomplete-file-list');
+  assert.equal(decide({ files: [{ filename: 'backend/a.js' }], codeowners: CO, changedFiles: 1 }).allowed, true);
+});
+test('I1: /** / matches zero or more directories', () => {
+  assert.equal(ok('/src/**/secrets', 'src/secrets'), true);
+  assert.equal(ok('/src/**/secrets', 'src/secrets/k'), true);
+  assert.equal(ok('/src/**/secrets', 'src/a/b/secrets'), true);
+  assert.equal(ok('/src/**/secrets', 'src/secretsX'), false);
+});
+test('I1: docs/* does not match nested files', () => {
+  assert.equal(ok('/docs/*', 'docs/a.md'), true);
+  assert.equal(ok('/docs/*', 'docs/sub/x.md'), false);
+});
+test('I1: directory and plain patterns', () => {
+  assert.equal(ok('apps/', 'apps/x'), true);
+  assert.equal(ok('apps/', 'a/apps/x'), true);
+  assert.equal(ok('apps/', 'apps'), false);
+  assert.equal(ok('/build/logs', 'build/logs/x'), true);
+  assert.equal(ok('**/logs', 'a/logs/x'), true);
+  assert.equal(ok('**/logs', 'logs/x'), true);
+  assert.equal(ok('*.js', 'a/b/c.js'), true);
+  assert.equal(ok('/docs/**', 'docs/a/b.md'), true);
+});
+test('M3: a blank line ends an annotation', () => {
+  assert.equal(parseCodeowners('# merge-bot: merge\n\n* @t\n')[0].merge, false);
+  assert.equal(parseCodeowners('# merge-bot: merge\n# a note\n* @t\n')[0].merge, true);
+});

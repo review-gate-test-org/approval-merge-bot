@@ -6,13 +6,14 @@ on:
   issue_comment:
     types: [created]
 permissions: {}
-concurrency:
-  group: review-stub-${{ github.event.issue.number }}
-  cancel-in-progress: true
 jobs:
   decide:
     # Cheap pre-filter. The script checks the exact command.
     if: github.event.issue.pull_request && contains(github.event.comment.body, '/verdict')
+    # Job-level concurrency: a skipped run for an unrelated comment must not cancel or drop a running verdict.
+    concurrency:
+      group: review-stub-${{ github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: merge-bot
     permissions:
@@ -26,6 +27,7 @@ jobs:
         with:
           client-id: Iv23liykjzf6bVXHkc7B
           private-key: ${{ secrets.MERGE_BOT_APP_KEY }}
+          permission-pull-requests: write
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ steps.app.outputs.token }}
@@ -49,7 +51,7 @@ jobs:
 
             const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number, per_page: 100 });
             const codeowners = fs.readFileSync('.github/CODEOWNERS', 'utf8');
-            const d = decide({ files, codeowners });
+            const d = decide({ files, codeowners, changedFiles: pr.changed_files });
             const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number, per_page: 100 });
             const mine = reviews.filter((r) => r.user?.login === BOT);
 
