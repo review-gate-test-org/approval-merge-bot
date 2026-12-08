@@ -15,3 +15,8 @@ export const countTodos = (todos) => todos.length;
 export const hasTodos = (todos) => todos.length > 0;
 
 export const isDone = (todo) => todo.done;
+
+// Removes every completed todo and keeps the open ones.
+export function clearDone(todos) {
+  return todos.filter((t) => t.done);
+}
