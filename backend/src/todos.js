@@ -12,3 +12,4 @@ export function removeTodo(todos, id) {
 }
 
 export const firstTodo = (todos) => todos[0];
+export const lastTodo = (todos) => todos.at(-1);
