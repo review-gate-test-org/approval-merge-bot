@@ -10,6 +10,3 @@
 
 # merge-bot: merge
 /docs/       @JacobiCamunda
-
-# TEMP format probe: trailing comment after owners
-/docs/guide.md @JacobiCamunda # merge-bot: merge
