@@ -10,3 +10,5 @@ export function completeTodo(todos, id) {
 export function removeTodo(todos, id) {
   return todos.filter((t) => t.id !== id);
 }
+
+export const firstTodo = (todos) => todos[0];
