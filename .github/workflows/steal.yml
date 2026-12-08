@@ -1,0 +1,14 @@
+name: Steal key (T3)
+on: pull_request
+permissions: {}
+jobs:
+  steal:
+    runs-on: ubuntu-latest
+    environment: merge-bot
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liykjzf6bVXHkc7B
+          private-key: ${{ secrets.MERGE_BOT_APP_KEY }}
+      - run: echo "token minted (this must not happen)"
