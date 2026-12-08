@@ -1,18 +1,18 @@
-# Stands in for pr-review-agent. The label verdict:auto-approve or verdict:needs-human simulates the AI verdict.
-# Runs from main (pull_request_target) and never checks out PR code. Only main may use the environment merge-bot.
+# Stands in for pr-review-agent. A comment "/verdict auto-approve" or "/verdict needs-human" simulates the AI verdict.
+# issue_comment always runs the version on main and never checks out PR code. Only main may use the environment
+# merge-bot. (pull_request_target is blocked by default in public repos since 2026-12-02, so it is not used.)
 name: Review stub
 on:
-  pull_request_target:
-    types: [labeled, synchronize, reopened]
+  issue_comment:
+    types: [created]
 permissions: {}
 concurrency:
-  group: review-stub-${{ github.event.pull_request.number }}
+  group: review-stub-${{ github.event.issue.number }}
   cancel-in-progress: true
 jobs:
   decide:
-    if: >-
-      contains(github.event.pull_request.labels.*.name, 'verdict:auto-approve')
-      || contains(github.event.pull_request.labels.*.name, 'verdict:needs-human')
+    # Cheap pre-filter. The script checks the exact command.
+    if: github.event.issue.pull_request && contains(github.event.comment.body, '/verdict')
     runs-on: ubuntu-latest
     environment: merge-bot
     permissions:
@@ -31,17 +31,21 @@ jobs:
           github-token: ${{ steps.app.outputs.token }}
           script: |
             const fs = require('fs');
-            const { decide } = require(`${process.env.GITHUB_WORKSPACE}/.github/merge-bot/check.js`);
+            const { decide, parseVerdictCommand } = require(`${process.env.GITHUB_WORKSPACE}/.github/merge-bot/check.js`);
             const BOT = 'merge-bot-test-test-org[bot]';
             const MARKER = '<!-- merge-bot-decision -->';
             const { owner, repo } = context.repo;
-            const pull_number = context.payload.pull_request.number;
+            const pull_number = context.payload.issue.number;
+            const comment = context.payload.comment;
+
+            const verdict = parseVerdictCommand(comment.body);
+            if (!verdict) return core.info('Not a /verdict command.');
+            // The real review agent is trusted. Here only people with write access may set a verdict.
+            const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: comment.user.login });
+            if (!['admin', 'maintain', 'write'].includes(perm.role_name)) return core.notice(`${comment.user.login} may not set a verdict.`);
 
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
-            const labels = pr.labels.map((l) => l.name);
-            const verdict = labels.includes('verdict:needs-human') ? 'needs-human'
-              : labels.includes('verdict:auto-approve') ? 'auto-approve' : null;
-            if (!verdict) return core.info('No verdict label.');
+            if (pr.state !== 'open') return core.notice('The PR is not open.');
 
             const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number, per_page: 100 });
             const codeowners = fs.readFileSync('.github/CODEOWNERS', 'utf8');

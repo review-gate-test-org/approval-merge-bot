@@ -6,7 +6,7 @@ ruleset bypass. Annotations in `.github/CODEOWNERS` decide which paths the App m
 
 ## How it works
 
-1. `review-stub.yml` stands in for pr-review-agent. The label `verdict:auto-approve` or `verdict:needs-human`
+1. `review-stub.yml` stands in for pr-review-agent. A comment `/verdict auto-approve` or `/verdict needs-human`
    simulates the verdict. With `auto-approve`, the App approves the head commit when every changed file is allowed.
 2. A rule in `.github/CODEOWNERS` allows the App only when the line directly above it is `# merge-bot: merge`.
    A hard deny list (`.github/**`, `CODEOWNERS`, agent instruction files) overrides every annotation.

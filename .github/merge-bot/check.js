@@ -81,7 +81,15 @@ const hasValidApproval = ({ reviews, headSha, reviewers }) =>
     return latest?.state === 'APPROVED' && latest.commit_id === headSha;
   });
 
-/** True when the first non-empty line of the comment is exactly `/merge`. */
-const isMergeCommand = (body) => (body || '').split(/\r?\n/).map((l) => l.trim()).find((l) => l) === '/merge';
+const firstLine = (body) => (body || '').split(/\r?\n/).map((l) => l.trim()).find((l) => l) || '';
 
-module.exports = { parseCodeowners, decide, hasValidApproval, isMergeCommand, HARD_DENY };
+/** True when the first non-empty line of the comment is exactly `/merge`. */
+const isMergeCommand = (body) => firstLine(body) === '/merge';
+
+/** Simulated AI verdict: `/verdict auto-approve` or `/verdict needs-human` as the first line, else null. */
+const parseVerdictCommand = (body) => {
+  const m = firstLine(body).match(/^\/verdict\s+(auto-approve|needs-human)$/);
+  return m ? m[1] : null;
+};
+
+module.exports = { parseCodeowners, decide, hasValidApproval, isMergeCommand, parseVerdictCommand, HARD_DENY };

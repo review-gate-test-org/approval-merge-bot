@@ -18,3 +18,11 @@ test('approval on old commit does not count', () => assert.equal(hasValidApprova
 test('only the latest review of the bot counts', () => assert.equal(hasValidApproval({ reviews: [{ user: { login: BOT }, state: 'APPROVED', commit_id: 'h' }, { user: { login: BOT }, state: 'DISMISSED', commit_id: 'h' }], headSha: 'h', reviewers: [BOT] }), false));
 test('approval by another user does not count', () => assert.equal(hasValidApproval({ reviews: [{ user: { login: 'someone' }, state: 'APPROVED', commit_id: 'h' }], headSha: 'h', reviewers: [BOT] }), false));
 test('merge command', () => { assert.equal(isMergeCommand('/merge'), true); assert.equal(isMergeCommand('  /merge \n thanks'), true); assert.equal(isMergeCommand('/merge please'), false); assert.equal(isMergeCommand('please /merge'), false); });
+const { parseVerdictCommand } = require('./check');
+test('verdict command', () => {
+  assert.equal(parseVerdictCommand('/verdict auto-approve'), 'auto-approve');
+  assert.equal(parseVerdictCommand(' /verdict needs-human \nwhy'), 'needs-human');
+  assert.equal(parseVerdictCommand('/verdict maybe'), null);
+  assert.equal(parseVerdictCommand('please /verdict auto-approve'), null);
+  assert.equal(parseVerdictCommand('/merge'), null);
+});
