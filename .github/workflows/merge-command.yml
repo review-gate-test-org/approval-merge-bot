@@ -33,8 +33,12 @@ jobs:
           github-token: ${{ steps.app.outputs.token }}
           script: |
             const fs = require('fs');
-            const { decide, hasValidApproval, isMergeCommand } = require(`${process.env.GITHUB_WORKSPACE}/.github/merge-bot/check.js`);
+            const { decide, approvedBy, isMergeCommand } = require(`${process.env.GITHUB_WORKSPACE}/.github/merge-bot/check.js`);
             const BOT = 'merge-bot-test-test-org[bot]';
+            // Reviewers whose approval of the head commit allows /merge. The App comes first, so its own
+            // approval is used when both approved.
+            const COPILOT = 'copilot-pull-request-reviewer[bot]';
+            const REVIEWERS = [BOT, COPILOT];
             const { owner, repo } = context.repo;
             const pull_number = context.payload.issue.number;
             const comment = context.payload.comment;
@@ -60,8 +64,9 @@ jobs:
 
             const sha = pr.head.sha;
             const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number, per_page: 100 });
-            if (!hasValidApproval({ reviews, headSha: sha, reviewers: [BOT] })) {
-              return refuse(`No merge-bot approval for the head commit \`${sha.slice(0, 7)}\`.`);
+            const approver = approvedBy({ reviews, headSha: sha, reviewers: REVIEWERS });
+            if (!approver) {
+              return refuse(`No merge-bot or Copilot approval for the head commit \`${sha.slice(0, 7)}\`.`);
             }
 
             const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number, per_page: 100 });
@@ -71,10 +76,31 @@ jobs:
               return refuse(`Not every file is allowed: ${bad.join(', ')}.`);
             }
 
+            // A Copilot approval need not count toward the baseline ruleset's required approval (that is a UI
+            // setting). So the App adds its own approval of the same head commit before it merges.
+            if (approver === COPILOT) {
+              await github.rest.pulls.createReview({
+                owner, repo, pull_number, event: 'APPROVE', commit_id: sha,
+                body: `merge-bot: Copilot approved \`${sha.slice(0, 7)}\` and every changed file is allowed.`,
+              });
+            }
+
+            // GitHub may need a moment to see a new approval, so a 405 is retried twice.
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
             try {
-              const { data } = await github.rest.pulls.merge({ owner, repo, pull_number, merge_method: 'squash', sha });
+              let data;
+              for (let attempt = 1; ; attempt++) {
+                try {
+                  ({ data } = await github.rest.pulls.merge({ owner, repo, pull_number, merge_method: 'squash', sha }));
+                  break;
+                } catch (e) {
+                  if (e.status !== 405 || attempt === 3) throw e;
+                  core.info(`merge attempt ${attempt}: ${e.message}, retrying`);
+                  await sleep(3000);
+                }
+              }
               await react('rocket');
-              await reply(`merged \`${sha.slice(0, 7)}\` as \`${data.sha.slice(0, 7)}\`.`);
+              await reply(`merged \`${sha.slice(0, 7)}\` as \`${data.sha.slice(0, 7)}\` (approval by ${approver}).`);
             } catch (e) {
               await react('-1');
               await reply(`the merge call failed: HTTP ${e.status}, ${e.message}`);

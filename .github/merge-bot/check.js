@@ -89,12 +89,16 @@ const decide = ({ files, codeowners, changedFiles }) => {
 // A COMMENTED review does not change an earlier approval on GitHub, so it is skipped.
 const STATEFUL = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
 
+const approvesHead = (reviews, login, headSha) => {
+  const latest = reviews.filter((r) => r.user?.login === login && STATEFUL.has(r.state)).at(-1);
+  return latest?.state === 'APPROVED' && latest.commit_id === headSha;
+};
+
+/** The first of `reviewers` (in list order) whose latest stateful review approves `headSha`, else null. */
+const approvedBy = ({ reviews, headSha, reviewers }) => reviewers.find((login) => approvesHead(reviews, login, headSha)) ?? null;
+
 /** True when the latest stateful review of one of `reviewers` approves `headSha`. */
-const hasValidApproval = ({ reviews, headSha, reviewers }) =>
-  reviewers.some((login) => {
-    const latest = reviews.filter((r) => r.user?.login === login && STATEFUL.has(r.state)).at(-1);
-    return latest?.state === 'APPROVED' && latest.commit_id === headSha;
-  });
+const hasValidApproval = (input) => approvedBy(input) !== null;
 
 const firstLine = (body) => (body || '').split(/\r?\n/).map((l) => l.trim()).find((l) => l) || '';
 
@@ -107,4 +111,4 @@ const parseVerdictCommand = (body) => {
   return m ? m[1] : null;
 };
 
-module.exports = { parseCodeowners, decide, hasValidApproval, isMergeCommand, parseVerdictCommand, HARD_DENY };
+module.exports = { parseCodeowners, decide, approvedBy, hasValidApproval, isMergeCommand, parseVerdictCommand, HARD_DENY };

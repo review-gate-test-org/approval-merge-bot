@@ -59,3 +59,14 @@ test('M3: a blank line ends an annotation', () => {
   assert.equal(parseCodeowners('# merge-bot: merge\n\n* @t\n')[0].merge, false);
   assert.equal(parseCodeowners('# merge-bot: merge\n# a note\n* @t\n')[0].merge, true);
 });
+
+// Copilot variant
+const { approvedBy } = require('./check');
+const COP = 'copilot-pull-request-reviewer[bot]';
+test('approvedBy returns the first reviewer with a valid approval', () => {
+  const r = (login, state, commit_id) => ({ user: { login }, state, commit_id });
+  assert.equal(approvedBy({ reviews: [r(COP, 'APPROVED', 'h')], headSha: 'h', reviewers: [BOT, COP] }), COP);
+  assert.equal(approvedBy({ reviews: [r(COP, 'APPROVED', 'h'), r(BOT, 'APPROVED', 'h')], headSha: 'h', reviewers: [BOT, COP] }), BOT);
+  assert.equal(approvedBy({ reviews: [r(COP, 'APPROVED', 'old')], headSha: 'h', reviewers: [BOT, COP] }), null);
+  assert.equal(approvedBy({ reviews: [r(COP, 'APPROVED', 'h'), r(COP, 'CHANGES_REQUESTED', 'h')], headSha: 'h', reviewers: [BOT, COP] }), null);
+});
