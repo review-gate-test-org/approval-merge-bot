@@ -1,0 +1,87 @@
+# Stands in for pr-review-agent. The label verdict:auto-approve or verdict:needs-human simulates the AI verdict.
+# Runs from main (pull_request_target) and never checks out PR code. Only main may use the environment merge-bot.
+name: Review stub
+on:
+  pull_request_target:
+    types: [labeled, synchronize, reopened]
+permissions: {}
+concurrency:
+  group: review-stub-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  decide:
+    if: >-
+      contains(github.event.pull_request.labels.*.name, 'verdict:auto-approve')
+      || contains(github.event.pull_request.labels.*.name, 'verdict:needs-human')
+    runs-on: ubuntu-latest
+    environment: merge-bot
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liykjzf6bVXHkc7B
+          private-key: ${{ secrets.MERGE_BOT_APP_KEY }}
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const fs = require('fs');
+            const { decide } = require(`${process.env.GITHUB_WORKSPACE}/.github/merge-bot/check.js`);
+            const BOT = 'merge-bot-test-test-org[bot]';
+            const MARKER = '<!-- merge-bot-decision -->';
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+            const labels = pr.labels.map((l) => l.name);
+            const verdict = labels.includes('verdict:needs-human') ? 'needs-human'
+              : labels.includes('verdict:auto-approve') ? 'auto-approve' : null;
+            if (!verdict) return core.info('No verdict label.');
+
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number, per_page: 100 });
+            const codeowners = fs.readFileSync('.github/CODEOWNERS', 'utf8');
+            const d = decide({ files, codeowners });
+            const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number, per_page: 100 });
+            const mine = reviews.filter((r) => r.user?.login === BOT);
+
+            const approve = verdict === 'auto-approve' && d.allowed;
+            let action;
+            if (approve) {
+              const latest = mine.filter((r) => ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)).at(-1);
+              if (latest?.state === 'APPROVED' && latest.commit_id === pr.head.sha) {
+                action = 'already approved';
+              } else {
+                await github.rest.pulls.createReview({
+                  owner, repo, pull_number, event: 'APPROVE', commit_id: pr.head.sha,
+                  body: `merge-bot: every changed file is allowed. Comment \`/merge\` to merge.`,
+                });
+                action = 'approved';
+              }
+            } else {
+              const reason = verdict === 'needs-human' ? 'verdict needs-human' : 'not every file is allowed';
+              for (const r of mine.filter((r) => r.state === 'APPROVED')) {
+                await github.rest.pulls.dismissReview({ owner, repo, pull_number, review_id: r.id, message: `merge-bot: not allowed (${reason})` });
+              }
+              action = `not approved (${reason})`;
+            }
+
+            const rows = d.perFile.map((f) => `| \`${f.file}\` | ${f.rule ? `\`${f.rule}\`` : '-'} | ${f.reason} |`);
+            const body = [
+              MARKER,
+              `**merge-bot:** verdict \`${verdict}\`, head \`${pr.head.sha.slice(0, 7)}\`: **${action}**. \`/merge\` is ${approve ? 'allowed' : 'not allowed'}.`,
+              '',
+              '| File | Rule | Reason |',
+              '|---|---|---|',
+              ...rows,
+            ].join('\n');
+            await core.summary.addRaw(body).write();
+
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pull_number, per_page: 100 });
+            const old = comments.find((c) => c.user?.login === BOT && c.body?.startsWith(MARKER));
+            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number: pull_number, body });

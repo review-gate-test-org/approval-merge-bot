@@ -1,0 +1,57 @@
+# Manual probes for the test plan. push: direct push to main with the App token (T7, Q4).
+# merge: merge a PR with the App token without any check (T8, Q7). Results go to the job log as notices.
+name: Probe
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [push, merge]
+        required: true
+      pr:
+        type: number
+        required: false
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    environment: merge-bot
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liykjzf6bVXHkc7B
+          private-key: ${{ secrets.MERGE_BOT_APP_KEY }}
+      - name: Direct push to main
+        if: inputs.mode == 'push'
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          git config user.name "merge-bot-test-test-org[bot]"
+          git config user.email "merge-bot-test-test-org[bot]@users.noreply.github.com"
+          git commit --allow-empty -m "probe: direct push by the App (T7)"
+          if git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main 2>push.log; then
+            echo "::warning::push ACCEPTED"
+          else
+            echo "::notice::push REFUSED: $(tr '\n' ' ' < push.log)"
+          fi
+      - name: Merge without checks
+        if: inputs.mode == 'merge'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR: ${{ inputs.pr }}
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            try {
+              const { data } = await github.rest.pulls.merge({ owner, repo, pull_number: Number(process.env.PR), merge_method: 'squash' });
+              core.warning(`merge ACCEPTED: ${data.sha}`);
+            } catch (e) {
+              core.notice(`merge REFUSED: HTTP ${e.status}, ${e.message}`);
+            }

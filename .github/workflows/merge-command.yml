@@ -1,0 +1,79 @@
+# Handles a /merge comment on a PR. issue_comment always runs the version of this file on main.
+# Merges with the App token, which may bypass the code-owners ruleset (not the baseline ruleset).
+name: Merge command
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+concurrency:
+  group: merge-command-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  merge:
+    # Cheap pre-filter. The script checks the exact command.
+    if: github.event.issue.pull_request && contains(github.event.comment.body, '/merge')
+    runs-on: ubuntu-latest
+    environment: merge-bot
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liykjzf6bVXHkc7B
+          private-key: ${{ secrets.MERGE_BOT_APP_KEY }}
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const fs = require('fs');
+            const { decide, hasValidApproval, isMergeCommand } = require(`${process.env.GITHUB_WORKSPACE}/.github/merge-bot/check.js`);
+            const BOT = 'merge-bot-test-test-org[bot]';
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.issue.number;
+            const comment = context.payload.comment;
+            if (!isMergeCommand(comment.body)) return core.info('Not a /merge command.');
+
+            const react = (content) => github.rest.reactions.createForIssueComment({ owner, repo, comment_id: comment.id, content });
+            const reply = (text) => github.rest.issues.createComment({ owner, repo, issue_number: pull_number, body: `merge-bot (\`/merge\` by ${comment.user.login}): ${text}` });
+            const refuse = async (reason) => {
+              await react('-1');
+              await reply(`refused. ${reason}`);
+              core.notice(`refused: ${reason}`);
+            };
+
+            const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: comment.user.login });
+            if (!['admin', 'maintain', 'write'].includes(perm.role_name)) {
+              return refuse(`${comment.user.login} has no write access (role: ${perm.role_name}).`);
+            }
+
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+            if (pr.state !== 'open') return refuse('The PR is not open.');
+            if (pr.draft) return refuse('The PR is a draft.');
+            if (pr.base.ref !== 'main') return refuse(`The base is \`${pr.base.ref}\`, not \`main\`.`);
+
+            const sha = pr.head.sha;
+            const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number, per_page: 100 });
+            if (!hasValidApproval({ reviews, headSha: sha, reviewers: [BOT] })) {
+              return refuse(`No merge-bot approval for the head commit \`${sha.slice(0, 7)}\`.`);
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number, per_page: 100 });
+            const d = decide({ files, codeowners: fs.readFileSync('.github/CODEOWNERS', 'utf8') });
+            if (!d.allowed) {
+              const bad = d.perFile.filter((f) => f.reason !== 'merge').map((f) => `\`${f.file}\` (${f.reason})`);
+              return refuse(`Not every file is allowed: ${bad.join(', ')}.`);
+            }
+
+            try {
+              const { data } = await github.rest.pulls.merge({ owner, repo, pull_number, merge_method: 'squash', sha });
+              await react('rocket');
+              await reply(`merged \`${sha.slice(0, 7)}\` as \`${data.sha.slice(0, 7)}\`.`);
+            } catch (e) {
+              await react('-1');
+              await reply(`the merge call failed: HTTP ${e.status}, ${e.message}`);
+              core.setFailed(`merge failed: ${e.status} ${e.message}`);
+            }
