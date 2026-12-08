@@ -19,3 +19,5 @@ ruleset bypass. Annotations in `.github/CODEOWNERS` decide which paths the App m
 | ID | PR | Observed | Result | Answers |
 |---|---|---|---|---|
 | | | | | |
+
+The backend allows at most 100 todos.
